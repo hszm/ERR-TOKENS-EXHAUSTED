@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="hu">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Elfogyott a token, puritán</title>
+<meta name="claude:search" content="Egyszínű, letisztult végtelen futós játék a Chrome internet nélküli dínós játékának stílusában: fehér háttér, szürke pixelfigurák, egy vonalnyi talaj. A Claude-figura laptopokon, számítógépeken és gép előtt ülő embereken ugrik át. Billentyűzettel vagy érintéssel játszható, rekorddal és éjszakai színváltással. Endless runner, dino game.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap">
+<style>
+:root{color-scheme:light dark;--a:light-dark(#fff,#202124);--b:light-dark(#535353,#bdc1c6)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{--bg:var(--a);--ink:var(--b);margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,'Segoe UI',Arial,sans-serif;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none;cursor:default}
+body.inv{--bg:var(--b);--ink:var(--a)}
+body.inv{--bg:light-dark(#202124,#fff);--ink:light-dark(#bdc1c6,#535353)}
+main{height:100%;display:flex;flex-direction:column;align-items:center;padding-top:9vh}
+#stage{position:relative;flex:none}
+canvas{display:block;image-rendering:pixelated}
+#score,#end b{font:400 calc(var(--p)*5px)/1 'Press Start 2P','Courier New',monospace;font-size:max(12px,calc(var(--p)*5px))}
+#score{position:absolute;top:0;right:16px;white-space:pre}
+#score i{font-style:normal;opacity:.65}
+#end{position:absolute;inset:calc(var(--p)*22px) 0 auto;display:grid;justify-items:center;gap:calc(var(--p)*7px)}
+#end[hidden]{display:none}
+#end b{letter-spacing:.5em;margin-right:-.5em}
+button{border:0;padding:0;width:max(44px,calc(var(--p)*18px));height:max(44px,calc(var(--p)*16px));background:var(--ink);color:var(--bg);cursor:pointer;border-radius:calc(var(--p)*1.5px)}
+button:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
+button svg{display:block;height:62%;margin:auto;fill:currentColor}
+section{padding:clamp(20px,5vh,48px) 20px 0}
+h1{font-size:24px;font-weight:500;line-height:1.2;margin:0 0 14px}
+p{margin:0 0 4px}
+small{display:block;font-size:13px;margin-top:16px}
+@media(max-height:430px){main{padding-top:12px}section{display:none}}
+</style>
+</head>
+<body>
+<main>
+  <div id="stage">
+    <canvas id="c" role="img" aria-label="Játéktér: Claude fut, és számítógépeken ugrik át"></canvas>
+    <div id="score"></div>
+    <div id="end" hidden><b>VÉGE</b><button id="again" type="button" aria-label="Újra"><svg viewBox="0 0 12 12"><path d="M2 2h6V0h1v1h1v1h1v1h-1v1H9v1H8V4H3v5h6V7h2v3h-1v1H2v-1H1V3h1z"/></svg></button></div>
+  </div>
+  <section id="info">
+    <h1>Elfogyott a token</h1>
+    <p>Ugrás: szóköz, felfelé nyíl vagy koppintás</p>
+    <p>Gyors földet érés: lefelé nyíl</p>
+    <small>ERR_TOKENS_EXHAUSTED</small>
+  </section>
+</main>
+<script>
+{
+const $=id=>document.getElementById(id),cv=$('c'),g=cv.getContext('2d');
+const calm=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const store={get(k){try{return localStorage.getItem(k)}catch{return null}},set(k,v){try{localStorage.setItem(k,v)}catch{}}};
+
+/* W x H: játéktér "nagy pixelekben" */
+let W=300;const H=98,GY=88,PX=14,CH=17;
+function fit(){
+  const w=innerWidth,h=innerHeight,d=devicePixelRatio||1;
+  const p=Math.max(1,Math.floor(Math.min(w*d/(w<600?210:300),h*d/(h<430?H+4:185))));
+  W=Math.min(340,Math.ceil(w*d/p));cv.width=W;cv.height=H;
+  cv.style.width=W*p/d+'px';cv.style.height=H*p/d+'px';$('stage').style.setProperty('--p',p/d);
+  const q=$('info').style;q.width=W*p/d+'px';q.paddingLeft=PX*p/d+'px';
+}
+
+let ink='#535353';
+const K=(x,y,w,h)=>{g.fillStyle=ink;g.fillRect(Math.round(x),Math.round(y),w,h)};   // tinta
+const X=(x,y,w,h)=>g.clearRect(Math.round(x),Math.round(y),w,h);                    // kivágás
+const rnd=(a,b)=>a+Math.random()*(b-a),pick=a=>a[Math.random()*a.length|0];
+const noise=i=>{const s=Math.sin(i*127.1)*43758.5453;return s-Math.floor(s)};
+
+function claude(x,y,pose,t){
+  const f=Math.floor(t*12)%2,air=pose==='air';
+  K(x+2,y,18,12);const ay=air?2:6;K(x,y+ay,2,3);K(x+20,y+ay,2,3);
+  const len=pose==='run'?(f?[3,5,3,5]:[5,3,5,3]):[5,5,5,5];
+  [4,7,13,16].forEach((lx,i)=>K(x+lx,y+12,2,len[i]));
+  if(pose==='dead')for(const e of[6,13]){X(x+e,y+2,1,1);X(x+e+2,y+2,1,1);X(x+e+1,y+3,1,1);X(x+e,y+4,1,1);X(x+e+2,y+4,1,1)}
+  else if(pose==='idle'&&t%3.2<.14){X(x+7,y+5,2,1);X(x+14,y+5,2,1)}
+  else{X(x+7,y+3,2,4);X(x+14,y+3,2,4)}
+}
+function lines(x,y,w,h,k,t){
+  X(x,y,w,h);
+  if(k){const m=x+(w>>1);K(m-3,y+2,1,2);K(m+2,y+2,1,2);K(m-2,y+h-3,4,1);K(m-3,y+h-2,1,1);K(m+2,y+h-2,1,1)}
+  else for(let i=0;i*2+1<h-1;i++)K(x+1+i%2,y+1+i*2,2+Math.floor(noise(i+Math.floor(t*3))*(w-5)),1);
+}
+function laptop(x,y,k,t){K(x+2,y,17,12);lines(x+3,y+1,15,10,k,t);X(x,y+12,21,3);K(x+8,y+12,5,1);K(x,y+13,21,2)}
+function crt(x,y,k,t){K(x,y,20,15);lines(x+2,y+2,13,10,k,t);X(x+17,y+3,1,1);X(x+17,y+5,1,1);K(x+6,y+15,8,1);K(x+3,y+16,14,2)}
+function deskCase(x,y){X(x,y,22,1);K(x,y+1,22,6);X(x+2,y+3,8,1);X(x+16,y+3,2,1)}
+function tower(x,y){K(x,y,11,23);X(x+2,y+3,7,2);X(x+2,y+7,7,1);X(x+5,y+11,2,2);for(let i=0;i<3;i++)X(x+2,y+16+i*2,7,1)}
+function person(x,y,o,t){
+  const type=Math.floor(t*8)%2,wow=o.wow>0,hy=y+(wow?0:1);
+  K(x+1,y+12,2,12);K(x+1,y+24,14,2);K(x+7,y+26,2,5);K(x+3,y+31,10,1);K(x+2,y+32,3,3);K(x+11,y+32,3,3);   // szék
+  K(x+5,y+12,8,9);K(x+5,y+20,14,3);K(x+16,y+23,3,10);K(x+16,y+33,6,2);K(x+8,y+9,3,3);                     // test, láb
+  K(x+5,hy,9,9);X(x+8,hy+3,5,5);K(x+11,hy+4,1,2);K(x+14,hy+5,1,2);if(wow)K(x+11,hy+7,2,1);                // fej
+  if(o.hair===1){K(x+4,hy+2,3,10)}if(o.hair===2){K(x+2,hy+1,3,3)}                                         // hosszú haj, konty
+  if(wow){K(x+13,y+13,4,2);K(x+16,y+1,2,14)}else{X(x+9,y+14,5,1);K(x+9,y+15,10,2);X(x+9,y+17,5,1);K(x+19,y+16-type,3,1)}
+  K(x+21,y+18,22,2);K(x+39,y+20,2,15);K(x+25,y+20,1,15);K(x+23,y+16,5,1);                                 // asztal, billentyűzet
+  K(x+29,y+3,13,12);lines(x+30,y+4,11,10,o.k,t);K(x+34,y+15,3,2);K(x+32,y+17,7,1);                        // monitor
+}
+const KINDS=[
+ {n:'laptop',w:21,h:15,from:0,wt:3,hit:[[2,1,17,14]],draw:(x,y,o,t)=>laptop(x,y,o.k,t)},
+ {n:'gép',w:22,h:25,from:0,wt:3,hit:[[1,1,18,24]],draw(x,y,o,t){crt(x+1,y,o.k,t);deskCase(x,y+18)}},
+ {n:'gép toronnyal',w:33,h:23,from:0,wt:2,hit:[[1,6,20,17],[22,1,10,22]],draw(x,y,o,t){crt(x,y+5,o.k,t);tower(x+22,y)}},
+ {n:'két laptop',w:44,h:15,from:175,wt:2,hit:[[2,1,40,14]],draw(x,y,o,t){laptop(x,y,o.k,t);laptop(x+23,y,1,t)}},
+ {n:'gépsor',w:54,h:25,from:215,wt:2,hit:[[1,11,20,14],[23,1,10,24],[34,8,19,17]],draw(x,y,o,t){laptop(x,y+10,o.k,t);tower(x+22,y+2);crt(x+34,y+7,1,t)}},
+ {n:'ember',w:43,h:35,from:0,wt:4,man:1,hit:[[6,3,7,31],[3,13,10,21],[19,18,22,16],[29,4,12,14]],draw:person},
+ {n:'ember és gép',w:56,h:35,from:240,wt:2,man:1,hit:[[6,3,7,31],[3,13,10,21],[19,18,22,16],[29,4,12,14],[45,13,10,22]],draw(x,y,o,t){person(x,y,o,t);tower(x+45,y+12)}}];
+
+/* állapot */
+const V0=295,G=740,START=160;
+let mode='ready',t=0,dist=0,speed=START,obs=[],next=0,y=0,vy=0,held=false,down=false,buf=0,flash=0,mark=0,last=null,overAt=0,reveal=0;
+let best=+store.get('claude-puritan-best')||0;
+const score=()=>Math.floor(dist/14),topSpeed=()=>Math.min(330,Math.max(235,W*1.12));
+function reset(){dist=0;speed=START;obs=[];next=W*.9;y=0;vy=0;held=false;buf=0;mark=0;flash=0;last=null}
+function spawn(){
+  const ok=KINDS.filter(k=>speed>=k.from&&k!==last);let q=Math.random()*ok.reduce((a,k)=>a+k.wt,0),k;
+  for(k of ok){q-=k.wt;if(q<0)break}
+  last=k;obs.push({kind:k,x:W+4,k:Math.random()<.25?1:0,hair:pick([0,1,2]),wow:0,ph:Math.random()*9});next=k.w+speed*rnd(1.08,2.1);
+}
+function step(d){
+  if(mode==='run'||mode==='ready')t+=d;
+  if(mode!=='run')return;
+  if(flash>0)flash-=d;if(reveal<1)reveal=calm?1:Math.min(1,reveal+d*2.2);
+  speed=Math.min(topSpeed(),speed+2.6*d);
+  const dx=speed*d;dist+=dx;next-=dx;if(next<=0)spawn();
+  if(buf>0)buf-=d;
+  if(buf>0&&y===0){vy=V0;y=.01;buf=0;beep(520,.06)}
+  if(y>0){if(!held&&vy>150)vy=150;vy-=(down?G*2.6:G)*d;y+=vy*d;if(y<=0){y=0;vy=0}}
+  const top=GY-y-CH;
+  for(const o of obs){
+    o.x-=dx;if(o.wow>0)o.wow-=d;
+    if(o.kind.man&&!o.seen&&o.x<PX+34&&y>8){o.seen=1;o.wow=.9}
+    for(const[hx,hy,hw,hh]of o.kind.hit){const ax=o.x+hx,ay=GY-o.kind.h+hy;
+      if(PX+4<ax+hw&&PX+18>ax&&top+2<ay+hh&&top+15>ay)return over()}
+  }
+  obs=obs.filter(o=>o.x>-70);
+  const s=score();if(s>=mark+100){mark=s-s%100;flash=1;beep(620,.07);setTimeout(()=>beep(930,.14),80)}
+}
+function over(){mode='over';held=false;overAt=performance.now();beep(140,.09);setTimeout(()=>beep(110,.14),110);
+  if(score()>best){best=score();store.set('claude-puritan-best',best)}$('end').hidden=false}
+function play(){if(mode!=='paused')reset();mode='run';$('end').hidden=true;document.activeElement?.blur()}
+function pause(){if(mode==='run'){mode='paused';held=down=false}}
+function press(){
+  if(mode==='run'){buf=.13;held=true}
+  else if(mode==='paused')play();
+  else if(mode==='ready'||performance.now()-overAt>450){const first=mode==='ready';play();if(first){buf=.13;held=true}}
+}
+
+/* hang */
+let ac=null,sound=store.get('claude-futo-hang')!=='0';
+function wake(){try{ac??=new AudioContext();if(ac.state==='suspended')ac.resume().catch(()=>{})}catch{}}
+function beep(f,len){if(!sound||!ac)return;const n=ac.currentTime,o=ac.createOscillator(),v=ac.createGain();o.type='square';o.frequency.value=f;
+  v.gain.setValueAtTime(.04,n);v.gain.exponentialRampToValueAtTime(.001,n+len);o.connect(v).connect(ac.destination);o.start(n);o.stop(n+len)}
+
+/* rajz */
+const CLOUD=[[8,0,6],[5,1,3],[14,1,4],[3,2,2],[18,2,3],[0,4,3],[21,3,3],[23,4,4],[0,5,27]];
+function draw(){
+  const s=score(),inv=s>=700&&s%700<250;document.body.classList.toggle('inv',inv);
+  ink=getComputedStyle(document.body).color;
+  g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,W,H);
+  g.save();g.beginPath();g.rect(0,0,mode==='ready'?PX+30:PX+30+(W-PX-30)*reveal,H);g.clip();
+  g.globalAlpha=.4;
+  if(mode!=='ready')for(let i=0;i<3;i++){const cw=W+60,cx=((i*127+90-dist*.12)%cw+cw)%cw-30;CLOUD.forEach(c=>K(cx+c[0],20+i*13%29+c[1],c[2],1))}
+  if(inv){const mx=Math.round(W*.6-dist*.01%(W*.5));[[4,0,5],[2,2,4],[1,4,4],[1,6,4],[1,8,4],[2,10,4],[4,12,5]].forEach(m=>K(mx+m[0],14+m[1],m[2],2));
+    for(let i=0;i<5;i++){const sx=Math.round(((i*71-dist*.02)%W+W)%W);K(sx,8+i*17%34,1,3);K(sx-1,9+i*17%34,3,1)}}
+  g.globalAlpha=1;
+  const off=Math.floor(dist);K(0,GY-2,W,1);                                                // talaj: vonal, buckák, kavicsok
+  for(let i=Math.floor(off/11);i*11-off<W;i++){const n=noise(i),x=i*11-off;
+    if(n>.93){X(x,GY-2,7,1);K(x+1,GY-3,5,1);K(x,GY-2,1,1);K(x+6,GY-2,1,1)}
+    else if(n<.55)K(x+n*12,GY+1+Math.floor(noise(i+500)*7),n<.2?3:1,1)}
+  for(const o of obs)o.kind.draw(Math.round(o.x),GY-o.kind.h+1,o,mode==='over'?o.ph:t+o.ph);
+  claude(PX,Math.round(GY-y-CH+1),mode==='over'?'dead':y>0?'air':mode==='run'?'run':'idle',t);
+  g.restore();
+}
+const pad=n=>String(n).padStart(5,'0');let shown='';
+function hud(){
+  const blink=flash>0&&!calm&&Math.floor(flash*6)%2,v=mode==='ready'&&!best?'':(best?`<i>HI ${pad(best)}</i> `:'')+(blink?'     ':pad(flash>0?mark:score()));
+  if(v!==shown){shown=v;$('score').innerHTML=v}                                            // csak számok kerülnek bele
+}
+let prev=0,acc=0;const DT=1/120;
+function frame(n){acc+=Math.min(.1,(n-prev)/1000||0);prev=n;while(acc>=DT){step(DT);acc-=DT}draw();hud();requestAnimationFrame(frame)}
+
+/* irányítás */
+const JUMP=['Space','ArrowUp','KeyW'];
+addEventListener('keydown',e=>{
+  if(e.ctrlKey||e.metaKey||e.altKey)return;
+  if(JUMP.includes(e.code)||(e.code==='Enter'&&mode!=='run')){e.preventDefault();if(!e.repeat){wake();press()}}
+  else if(e.code==='ArrowDown'||e.code==='KeyS'){e.preventDefault();down=true}
+  else if(e.code==='KeyP'||e.code==='Escape')mode==='paused'?play():pause();
+  else if(e.code==='KeyM'){sound=!sound;store.set('claude-futo-hang',sound?'1':'0')}
+});
+addEventListener('keyup',e=>{if(JUMP.includes(e.code))held=false;if(e.code==='ArrowDown'||e.code==='KeyS')down=false});
+addEventListener('pointerdown',e=>{if(e.target.closest('button'))return;e.preventDefault();wake();press()});
+for(const n of['pointerup','pointercancel'])addEventListener(n,()=>held=false);
+$('again').addEventListener('click',()=>{wake();play()});
+addEventListener('blur',pause);document.addEventListener('visibilitychange',()=>{if(document.hidden)pause()});
+addEventListener('resize',fit);
+fit();requestAnimationFrame(frame);
+
+window.futo={KINDS,step,draw,play,press,pause,setSpeed(v){speed=v},setDist(v){dist=v;mark=score()-score()%100},showAll(){reveal=1},get s(){return{mode,y,speed,obs,W,H,score:score()}}};
+}
+</script>
+</body>
+</html>
